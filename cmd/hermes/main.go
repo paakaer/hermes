@@ -14,12 +14,20 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/paakaer/hermes"
 	"github.com/paakaer/hermes/internal/auth"
 	"github.com/paakaer/hermes/internal/store"
 	"github.com/paakaer/hermes/internal/web"
 )
 
 func main() {
+	// `hermes --version` is the only argument the program knows: everything else
+	// is set with environment variables. The release workflow uses it to check
+	// that a build starts and carries the version it is published under.
+	if len(os.Args) == 2 && (os.Args[1] == "--version" || os.Args[1] == "-version") {
+		fmt.Println("hermes " + hermes.Version())
+		return
+	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	if err := run(log); err != nil {
 		log.Error("hermes stopped", "err", err)

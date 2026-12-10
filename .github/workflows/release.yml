@@ -1,0 +1,194 @@
+# Builds the `hermes` program for download and publishes it as a GitHub
+# release.
+#
+# Releases make themselves. To release, change the number in the VERSION file
+# and merge that. When the change reaches master, this workflow sees a version
+# that has no release yet, builds that commit and publishes it as v<version>,
+# for example v0.2.0. A change to VERSION that leaves the number alone
+# publishes nothing.
+#
+# "Run workflow" in the Actions tab makes the same check by hand. Use it on
+# master to try again after a release that failed. On any other branch it
+# only builds.
+#
+# The build job also runs on pull requests that change this file or the
+# dependencies (go.mod, go.sum), so a build that breaks is found before anyone
+# tries to release. A pull request never publishes.
+name: Release
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - VERSION
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - go.mod
+      - go.sum
+
+permissions:
+  contents: read
+
+# One run at a time per branch, and a run that has started is never stopped
+# half-way through publishing. A second run on master waits for the first, and
+# then finds the version already released.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Decide what to do
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.decide.outputs.version }}
+      build: ${{ steps.decide.outputs.build }}
+      publish: ${{ steps.decide.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Read the version and look for its release
+        id: decide
+        run: |
+          # The one line `1.2.3` in the VERSION file. Anything else (empty,
+          # more than one line, another format) stops the run here instead of
+          # releasing under a wrong name.
+          if [ "$(wc -l < VERSION)" -ne 1 ]; then
+            echo "::error::VERSION must hold exactly one line like: 1.2.3"
+            exit 1
+          fi
+          version=$(cat VERSION)
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::VERSION must hold exactly one line like: 1.2.3"
+            exit 1
+          fi
+          tag="v$version"
+
+          # Prints one line when the tag exists and nothing when it does not.
+          # When GitHub cannot be asked, the command fails and so does the run.
+          existing=$(git ls-remote --tags origin "refs/tags/$tag")
+
+          if [ "$GITHUB_REF" != "refs/heads/master" ]; then
+            build=true
+            publish=false
+            message="Not on master: building $tag as a test, publishing nothing."
+          elif [ -n "$existing" ]; then
+            build=false
+            publish=false
+            message="$tag is already released: nothing to do."
+          else
+            build=true
+            publish=true
+            message="$tag has no release yet: building and publishing it."
+          fi
+
+          # Shown on the run's page, so it is clear why a run released nothing.
+          echo "$message" | tee -a "$GITHUB_STEP_SUMMARY"
+          {
+            echo "version=$version"
+            echo "build=$build"
+            echo "publish=$publish"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build ${{ matrix.name }}
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-arm64
+            goarch: arm64
+          - name: linux-x86_64
+            goarch: amd64
+    # Both programs are built on this one machine. Hermes keeps its database
+    # with a driver written in Go (modernc.org/sqlite), so there is no C
+    # compiler involved and no need for an ARM machine to build for ARM. With
+    # CGO_ENABLED=0 the program also needs no system libraries, so it starts on
+    # any 64-bit Linux, old or new.
+    runs-on: ubuntu-24.04
+    env:
+      CGO_ENABLED: "0"
+      GOOS: linux
+      GOARCH: ${{ matrix.goarch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      # -trimpath keeps the builder's folder names out of the file, and -s -w
+      # leaves out debugging tables, which makes the download smaller.
+      - name: Build
+        run: go build -trimpath -ldflags "-s -w" -o dist/hermes ./cmd/hermes
+
+      # The release is named after the version read from VERSION, so the
+      # program has to report that same version. The x86 program runs on this
+      # machine; the ARM program cannot, so there the file itself is checked:
+      # it must be an ARM 64-bit program with no system libraries.
+      - name: Check the build
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          if [ "$GOARCH" = amd64 ]; then
+            reported=$(dist/hermes --version)
+            echo "$reported"
+            if [ "$reported" != "hermes $VERSION" ]; then
+              echo "::error::Expected 'hermes $VERSION'"
+              exit 1
+            fi
+          else
+            kind=$(file dist/hermes)
+            echo "$kind"
+            if ! grep -q "ARM aarch64" <<< "$kind" || ! grep -q "statically linked" <<< "$kind"; then
+              echo "::error::Expected a static ARM 64-bit program"
+              exit 1
+            fi
+          fi
+
+      - name: Package
+        env:
+          NAME: hermes-${{ matrix.name }}
+        run: |
+          cd dist
+          tar -czf "$NAME.tar.gz" hermes
+          sha256sum "$NAME.tar.gz" > "$NAME.tar.gz.sha256"
+          rm hermes
+          ls -l
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hermes-${{ matrix.name }}
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    name: Publish the release
+    needs: [plan, build]
+    if: needs.plan.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    # Only this job may write, and only to create the release.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: v${{ needs.plan.outputs.version }}
+        run: |
+          ls -l dist
+          gh release create "$VERSION" dist/* \
+            --target "$GITHUB_SHA" \
+            --title "hermes $VERSION" \
+            --generate-notes
