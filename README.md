@@ -58,17 +58,17 @@ They need nothing else installed: no Go, no C libraries, no database server. The
 on any 64-bit Linux. There are no downloads for macOS or Windows; there,
 [build it yourself](#or-build-it-yourself).
 
-The Hermes repository is private, so a plain `curl` cannot fetch a release; the
-download has to be signed in to GitHub. The easiest way is the
-[GitHub command line](https://cli.github.com): sign in once with `gh auth login`, then
-download the file for your machine. For an ARM server:
+To install the latest one on an ARM server:
 
 ```bash
-gh release download --repo paakaer/hermes --pattern 'hermes-linux-arm64.tar.gz*'
+curl -LO https://github.com/paakaer/hermes/releases/latest/download/hermes-linux-arm64.tar.gz
 ```
 
-That also downloads the matching `.sha256` file. Check the download, unpack it and put
-the program where the service file in
+```bash
+curl -LO https://github.com/paakaer/hermes/releases/latest/download/hermes-linux-arm64.tar.gz.sha256
+```
+
+Check the download, unpack it and put the program where the service file in
 [Run it on a server](#run-it-on-a-server) expects it:
 
 ```bash
@@ -87,8 +87,11 @@ sudo install hermes /usr/local/bin/
 hermes --version
 ```
 
-If the repository is ever made public, the `gh` line can be replaced by
-`curl -LO https://github.com/paakaer/hermes/releases/latest/download/hermes-linux-arm64.tar.gz`.
+If the repository is private, `curl` gets "Not Found" because the download has to be
+signed in to GitHub. Use the [GitHub command line](https://cli.github.com) instead:
+sign in once with `gh auth login`, then
+`gh release download --repo paakaer/hermes --pattern 'hermes-linux-arm64.tar.gz*'`
+fetches both files.
 
 You can also pick the file by hand on the releases page and copy it to the server with
 `scp`.
@@ -129,7 +132,11 @@ Download the newest release the same way as above, then replace the program and 
 Hermes:
 
 ```bash
-gh release download --repo paakaer/hermes --pattern 'hermes-linux-arm64.tar.gz*' --clobber
+curl -LO https://github.com/paakaer/hermes/releases/latest/download/hermes-linux-arm64.tar.gz
+```
+
+```bash
+curl -LO https://github.com/paakaer/hermes/releases/latest/download/hermes-linux-arm64.tar.gz.sha256
 ```
 
 ```bash
