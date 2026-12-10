@@ -44,9 +44,56 @@ More is planned; see [Roadmap](#roadmap).
 
 ## Install
 
-There are no ready-made downloads yet; build it yourself.
+### Download a release
 
-### Build it yourself
+The [releases page](https://github.com/paakaer/hermes/releases) has ready-made
+programs for Linux. Pick the file for your machine:
+
+| Machine | File |
+|---|---|
+| ARM, 64-bit (many cloud servers, Raspberry Pi 4 and newer) | `hermes-linux-arm64.tar.gz` |
+| Intel or AMD, 64-bit | `hermes-linux-x86_64.tar.gz` |
+
+They need nothing else installed: no Go, no C libraries, no database server. They run
+on any 64-bit Linux. There are no downloads for macOS or Windows; there,
+[build it yourself](#or-build-it-yourself).
+
+The Hermes repository is private, so a plain `curl` cannot fetch a release; the
+download has to be signed in to GitHub. The easiest way is the
+[GitHub command line](https://cli.github.com): sign in once with `gh auth login`, then
+download the file for your machine. For an ARM server:
+
+```bash
+gh release download --repo paakaer/hermes --pattern 'hermes-linux-arm64.tar.gz*'
+```
+
+That also downloads the matching `.sha256` file. Check the download, unpack it and put
+the program where the service file in
+[Run it on a server](#run-it-on-a-server) expects it:
+
+```bash
+sha256sum -c hermes-linux-arm64.tar.gz.sha256
+```
+
+```bash
+tar -xzf hermes-linux-arm64.tar.gz
+```
+
+```bash
+sudo install hermes /usr/local/bin/
+```
+
+```bash
+hermes --version
+```
+
+If the repository is ever made public, the `gh` line can be replaced by
+`curl -LO https://github.com/paakaer/hermes/releases/latest/download/hermes-linux-arm64.tar.gz`.
+
+You can also pick the file by hand on the releases page and copy it to the server with
+`scp`.
+
+### Or build it yourself
 
 You need [Go](https://go.dev/dl/) 1.26 or newer. No C compiler is needed, because the
 database driver is written in Go. Building is tested on Linux only.
@@ -66,21 +113,49 @@ server.
 Inside a checkout you can also run it without installing: `go run ./cmd/hermes` does
 the same as `hermes`.
 
-### Update
+To build for a server of another kind from your own computer, for example an ARM
+server from an Intel laptop, name the target. This works on any system, with no extra
+tools:
 
 ```bash
-cd hermes && git pull && go install ./cmd/hermes
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o hermes ./cmd/hermes
 ```
 
-Then restart Hermes. Database changes are applied by Hermes itself when it starts and
-only ever go forward, so copy `hermes.db` somewhere safe before updating; see
+(`GOARCH=amd64` is the Intel and AMD one.)
+
+### Update
+
+Download the newest release the same way as above, then replace the program and restart
+Hermes:
+
+```bash
+gh release download --repo paakaer/hermes --pattern 'hermes-linux-arm64.tar.gz*' --clobber
+```
+
+```bash
+sha256sum -c hermes-linux-arm64.tar.gz.sha256 && tar -xzf hermes-linux-arm64.tar.gz && sudo install hermes /usr/local/bin/
+```
+
+```bash
+sudo systemctl restart hermes
+```
+
+If you built Hermes yourself, run `cd hermes && git pull && go install ./cmd/hermes`
+instead of the download.
+
+Database changes are applied by Hermes itself when it starts and only ever go forward,
+so copy `hermes.db` somewhere safe before updating; see
 [Where things are kept](#where-things-are-kept). Your settings and data are kept apart
 from the program, so an update leaves them alone.
+
+`hermes --version` shows which version you have. The
+[releases page](https://github.com/paakaer/hermes/releases) says what changed.
 
 ### Uninstall
 
 1. Stop Hermes, and remove it from your server's services if you added it.
-2. Remove the program: `rm ~/go/bin/hermes`.
+2. Remove the program: `sudo rm /usr/local/bin/hermes` for a downloaded release, or
+   `rm ~/go/bin/hermes` if you built it.
 3. Remove the database files, which hold the list and the purchase log. Copy
    `hermes.db` first if you want to keep it.
 4. Optionally, delete the OAuth client in the
@@ -343,6 +418,7 @@ Ideas, not promises:
 | Folder | What it is |
 |---|---|
 | `cmd/hermes` | The `hermes` program: reads the settings and starts the server. |
+| `VERSION` | The version number, one line. [Making a release](#making-a-release) starts here. |
 | `internal/store` | The SQLite database: items, the purchase log and the migrations. |
 | `internal/auth` | The email allowlist, the signed sign-in cookie and Google sign-in. |
 | `internal/web` | The pages, their templates, and the bundled files: htmx, styles and icons. |
@@ -367,7 +443,8 @@ The last command lists files that need formatting and prints nothing when all is
 
 `go test` needs neither network nor credentials: Google is replaced by a local fake.
 GitHub runs the format check, `go vet`, the tests with the race detector and a build
-on every pull request.
+without a C compiler on every pull request, except one that only changes
+documentation. It does not run again on `master` after a merge.
 
 Pages are rendered on the server from templates in `internal/web/templates`.
 [htmx](https://htmx.org) makes the buttons update the list without reloading the
@@ -377,6 +454,23 @@ Hermes starts.
 
 The default branch is `master`. Changes arrive as pull requests from plainly named
 branches, for example `item-history`.
+
+### Making a release
+
+Change the number in the `VERSION` file (one line, like `0.2.0`) and merge that. Nothing
+else is needed.
+
+When the change reaches `master`, the **Release** workflow sees a version that has no
+release yet. It builds the Linux programs for ARM and Intel, and publishes them on the
+releases page under the version with a `v` in front, for example `v0.2.0`, each with a
+`.sha256` file. A merge that leaves the version alone publishes nothing.
+
+If a release fails part-way, open **Actions** on GitHub, choose **Release** and press
+**Run workflow** on `master`. It makes the same check again.
+
+Both programs are built on one ordinary Linux machine, because the database driver is
+pure Go and needs no C compiler. The workflow also runs on pull requests that change
+itself or `go.mod` / `go.sum`, so a build that breaks is found before a release.
 
 ## Credits
 
