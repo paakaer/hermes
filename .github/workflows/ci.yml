@@ -55,3 +55,17 @@ jobs:
       # ever starts needing one, before anyone tries to release.
       - name: Build without cgo
         run: CGO_ENABLED=0 go build -o /dev/null ./cmd/hermes
+
+      # The Dockerfile is what Coolify builds, so check that it still builds
+      # and that the image starts, answers /healthz and can write /data.
+      - name: Docker image
+        run: |
+          docker build -t hermes-ci .
+          docker run --rm hermes-ci --version
+          docker run -d --name hermes-ci -e HERMES_SESSION_SECRET=0123456789abcdef0123456789abcdef -v hermes-ci-data:/data hermes-ci
+          for i in $(seq 1 20); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' hermes-ci)" = healthy ] && break
+            sleep 2
+          done
+          docker logs hermes-ci
+          test "$(docker inspect -f '{{.State.Health.Status}}' hermes-ci)" = healthy

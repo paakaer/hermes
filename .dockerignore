@@ -1,0 +1,12 @@
+.git
+.github
+.env
+.env.*
+!.env.example
+data
+*.db
+*.db-*
+/hermes
+Dockerfile
+.dockerignore
+README.md
