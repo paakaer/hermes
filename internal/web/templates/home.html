@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="it">
+<head>
+{{template "head"}}
+<title>Hermes</title>
+<script src="/static/htmx.min.js" defer></script>
+</head>
+<body>
+<main class="page">
+  <header class="topbar">
+    <h1>Hermes</h1>
+    <form method="post" action="/logout">
+      <span class="muted">{{firstName .User.Name}}</span>
+      <button class="link" type="submit">Esci</button>
+    </form>
+  </header>
+
+  <form class="add" method="post" action="/items"
+        hx-post="/items" hx-target="#lists" hx-swap="outerHTML"
+        hx-on::after-request="if (event.detail.successful) this.reset()">
+    <input name="name" placeholder="Cosa manca? (es. latte)" aria-label="Nome del prodotto"
+           maxlength="{{maxName}}" autocomplete="off" required>
+    <div class="add-buttons">
+      <button type="submit" name="status" value="low" class="btn low">Sta finendo</button>
+      <button type="submit" name="status" value="out" class="btn out">Finito</button>
+    </div>
+  </form>
+
+  {{template "lists" .}}
+</main>
+</body>
+</html>
+
+{{define "lists"}}
+<div id="lists" class="lists">
+  <section>
+    <h2>Da comprare {{with len .Needed}}<span class="count">{{.}}</span>{{end}}</h2>
+    {{if .Needed}}
+    <ul class="items">
+      {{range .Needed}}
+      <li class="item {{.Status}}">
+        <div class="item-main">
+          <span class="item-name">{{.Name}}</span>
+          {{if eq .Status "out"}}<span class="badge out">Finito</span>{{else}}<span class="badge low">Sta finendo</span>{{end}}
+          <span class="meta">Aggiunto da {{firstName .AddedByName}} · {{ago .CreatedAt}}</span>
+        </div>
+        <div class="item-actions">
+          <form method="post" action="/items/{{.ID}}/status" hx-post="/items/{{.ID}}/status" hx-target="#lists" hx-swap="outerHTML">
+            <button type="submit" name="status" value="bought" class="btn bought">Comprato</button>
+            {{if eq .Status "out"}}
+            <button type="submit" name="status" value="low" class="btn small">Sta finendo</button>
+            {{else}}
+            <button type="submit" name="status" value="out" class="btn small">È finito</button>
+            {{end}}
+          </form>
+          <form method="post" action="/items/{{.ID}}/delete" hx-post="/items/{{.ID}}/delete" hx-target="#lists" hx-swap="outerHTML"
+                hx-confirm="Eliminare {{.Name}}?">
+            <button type="submit" class="link danger">Elimina</button>
+          </form>
+        </div>
+      </li>
+      {{end}}
+    </ul>
+    {{else}}
+    <p class="muted">Non manca niente.</p>
+    {{end}}
+  </section>
+
+  {{if .Bought}}
+  <section>
+    <h2>Comprati di recente</h2>
+    <ul class="items">
+      {{range .Bought}}
+      <li class="item bought">
+        <div class="item-main">
+          <span class="item-name">{{.Name}}</span>
+          <span class="meta">Comprato da {{firstName .StatusChangedByName}} · {{ago .StatusChangedAt}}</span>
+        </div>
+        <div class="item-actions">
+          <form method="post" action="/items/{{.ID}}/status" hx-post="/items/{{.ID}}/status" hx-target="#lists" hx-swap="outerHTML">
+            <button type="submit" name="status" value="low" class="btn small">Sta finendo</button>
+            <button type="submit" name="status" value="out" class="btn small">Finito</button>
+          </form>
+        </div>
+      </li>
+      {{end}}
+    </ul>
+  </section>
+  {{end}}
+</div>
+{{end}}

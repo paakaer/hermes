@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="it">
+<head>
+{{template "head"}}
+<title>Accedi · Hermes</title>
+</head>
+<body>
+<main class="page login">
+  <h1>Hermes</h1>
+  <p class="muted">La lista di casa.</p>
+  {{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
+  {{if .GoogleEnabled}}<a class="btn google" href="/auth/google">Accedi con Google</a>{{end}}
+  {{if .DevLogin}}
+  <form class="dev-login" method="post" action="/auth/dev">
+    <p class="muted">Accesso di prova (solo sviluppo)</p>
+    <input name="email" type="email" placeholder="email della lista" aria-label="Email" required>
+    <button type="submit" class="btn small">Entra</button>
+  </form>
+  {{end}}
+</main>
+</body>
+</html>

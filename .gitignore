@@ -1,0 +1,5 @@
+/data/
+/hermes
+.env
+*.db
+*.db-*
