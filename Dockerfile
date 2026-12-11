@@ -31,9 +31,9 @@ ENV HERMES_ADDR=:8080 \
 VOLUME /data
 EXPOSE 8080
 
-# Every option is spelled out: Coolify reads this line and fails to save the
-# application if one of them (such as --retries) is missing.
-HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
-    CMD wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1
+# There is no HEALTHCHECK on purpose. Coolify copies the options of a Dockerfile
+# HEALTHCHECK into its own settings and fails to save the application when one
+# of them (health_check_retries) comes out empty. In Coolify, turn on the health
+# check in the application's settings instead: GET /healthz on port 8080.
 
 ENTRYPOINT ["hermes"]
