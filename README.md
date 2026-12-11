@@ -425,7 +425,7 @@ Ideas, not promises:
 | Folder | What it is |
 |---|---|
 | `cmd/hermes` | The `hermes` program: reads the settings and starts the server. |
-| `VERSION` | The version number, one line. [Making a release](#making-a-release) starts here. |
+| `VERSION` | The version number, one line. The Release workflow raises it; see [Making a release](#making-a-release). |
 | `internal/store` | The SQLite database: items, the purchase log and the migrations. |
 | `internal/auth` | The email allowlist, the signed sign-in cookie and Google sign-in. |
 | `internal/web` | The pages, their templates, and the bundled files: htmx, styles and icons. |
@@ -464,20 +464,36 @@ branches, for example `item-history`.
 
 ### Making a release
 
-Change the number in the `VERSION` file (one line, like `0.2.0`) and merge that. Nothing
-else is needed.
+Nothing. Releases make themselves, version number included.
 
-When the change reaches `master`, the **Release** workflow sees a version that has no
-release yet. It builds the Linux programs for ARM and Intel, and publishes them on the
-releases page under the version with a `v` in front, for example `v0.2.0`, each with a
-`.sha256` file. A merge that leaves the version alone publishes nothing.
+When a pull request that changes the program is merged into `master`, the **Release**
+workflow raises the number in the `VERSION` file, commits that to `master` as
+"Release 0.1.1" (for example), builds the Linux programs for ARM and Intel, and publishes
+them on the releases page under the version with a `v` in front, each with a `.sha256`
+file.
+
+How far the version goes up is set by a label on the pull request:
+
+| Label | Example | When |
+|---|---|---|
+| `release: major` | 1.4.2 to 2.0.0 | Something breaks for people who already use Hermes. |
+| `release: minor` | 1.4.2 to 1.5.0 | A new feature. |
+| (no label) | 1.4.2 to 1.4.3 | A fix or a small change. |
+| `release: none` | no release | A change that should wait for the next release. |
+
+When several pull requests were merged since the last release, the biggest label wins.
+Pull requests that only change the README, `.env.example`, the `Dockerfile` or the
+workflows make no release. Raising `VERSION` by hand in a pull request also works: that
+number is released as it is.
 
 If a release fails part-way, open **Actions** on GitHub, choose **Release** and press
-**Run workflow** on `master`. It makes the same check again.
+**Run workflow** on `master`. It makes the same check again. The rules are in
+`.github/scripts/release-plan.sh`.
 
 Both programs are built on one ordinary Linux machine, because the database driver is
 pure Go and needs no C compiler. The workflow also runs on pull requests that change
-itself or `go.mod` / `go.sum`, so a build that breaks is found before a release.
+itself, its scripts or `go.mod` / `go.sum`, so a build that breaks is found before a
+release.
 
 ## Credits
 
