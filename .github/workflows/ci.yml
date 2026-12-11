@@ -62,10 +62,11 @@ jobs:
         run: |
           docker build -t hermes-ci .
           docker run --rm hermes-ci --version
-          docker run -d --name hermes-ci -e HERMES_SESSION_SECRET=0123456789abcdef0123456789abcdef -v hermes-ci-data:/data hermes-ci
+          docker run -d --name hermes-ci -p 8080:8080 -e HERMES_SESSION_SECRET=0123456789abcdef0123456789abcdef -v hermes-ci-data:/data hermes-ci
           for i in $(seq 1 20); do
-            [ "$(docker inspect -f '{{.State.Health.Status}}' hermes-ci)" = healthy ] && break
-            sleep 2
+            curl -fsS http://127.0.0.1:8080/healthz && break
+            sleep 1
           done
           docker logs hermes-ci
-          test "$(docker inspect -f '{{.State.Health.Status}}' hermes-ci)" = healthy
+          curl -fsS http://127.0.0.1:8080/healthz
+          docker exec hermes-ci ls -l /data/hermes.db
