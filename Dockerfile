@@ -1,5 +1,5 @@
 # Builds Hermes into a small image (about 20 MB). The release publishes it as
-# ghcr.io/paakaer/hermes, for ARM and x86, and Coolify pulls it from there.
+# ghcr.io/paakaer/hermes, for ARM, and Coolify pulls it from there.
 #
 #   docker build -t hermes .
 #   docker run -p 8080:8080 -v hermes-data:/data --env-file .env hermes
@@ -23,7 +23,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
 RUN mkdir /out/data
 
 # Nothing is run in this stage, so building for another architecture needs no
-# emulation: the release builds the ARM and x86 images on one x86 machine.
+# emulation: the release builds the ARM image on an x86 machine.
 # alpine brings the certificates for the Google sign-in and busybox's wget.
 FROM alpine:3
 COPY --from=build /out/hermes /usr/local/bin/hermes

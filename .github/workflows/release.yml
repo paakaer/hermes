@@ -18,7 +18,7 @@
 # A version raised by hand in a pull request is released as it is, without
 # a further bump.
 #
-# The image is built for ARM and x86 and pushed as <version> and latest before
+# The ARM image is built and pushed as <version> and latest before
 # the release is created, so a release never exists without its image. If the
 # image fails, nothing is released and "Run workflow" on master tries again.
 #
@@ -225,45 +225,41 @@ jobs:
         with:
           ref: ${{ needs.bump.outputs.sha || needs.plan.outputs.sha }}
 
-      # The default builder cannot make an image for two architectures at
-      # once. The Dockerfile runs nothing for the target architecture (the
-      # Go program is cross-compiled), so no emulation is needed either.
-      - name: Set up the builder
-        run: docker buildx create --name hermes --driver docker-container --use
-
-      # Same check as for the downloads: the program in the image must report
-      # the version the release is named after.
-      - name: Check the x86 image
+      # Only an ARM image is made: the server runs on ARM. The Dockerfile runs
+      # nothing for the target architecture (the Go program is cross-compiled),
+      # so this x86 machine builds it without emulation. That also means the
+      # program in it cannot be started here, so, as for the ARM download, the
+      # file itself is checked: it must be a static ARM 64-bit program.
+      - name: Build the ARM image
         run: |
-          docker buildx build --platform linux/amd64 --load --tag hermes-check .
-          reported=$(docker run --rm hermes-check --version)
-          echo "$reported"
-          if [ "$reported" != "hermes $VERSION" ]; then
-            echo "::error::Expected 'hermes $VERSION'"
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          docker buildx build --platform linux/arm64 --load \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
+            --tag "$image:$VERSION" --tag "$image:latest" .
+          docker inspect --format '{{.Os}}/{{.Architecture}}' "$image:$VERSION"
+          docker create --name hermes-check "$image:$VERSION"
+          docker cp hermes-check:/usr/local/bin/hermes hermes-arm64
+          kind=$(file hermes-arm64)
+          echo "$kind"
+          if ! grep -q "ARM aarch64" <<< "$kind" || ! grep -q "statically linked" <<< "$kind"; then
+            echo "::error::Expected a static ARM 64-bit program"
             exit 1
           fi
 
-      # Without PUBLISH (a pull request, another branch) both architectures
-      # are only built, to find a break early.
-      - name: Log in to ghcr.io
+      # Without PUBLISH (a pull request, another branch) the image is only
+      # built, to find a break early. The source label ties the package to
+      # this repository, so it follows the repository's visibility.
+      - name: Push to ghcr.io
         if: env.PUBLISH == 'true'
         env:
           TOKEN: ${{ github.token }}
-        run: echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-
-      # The source label ties the package to this repository, so it takes the
-      # repository's visibility and access rules.
-      - name: Build for ARM and x86
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
-          args=(--platform linux/amd64,linux/arm64
-            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY"
-            --label "org.opencontainers.image.version=$VERSION"
-            --label "org.opencontainers.image.revision=$(git rev-parse HEAD)")
-          if [ "$PUBLISH" = true ]; then
-            args+=(--push --tag "$image:$VERSION" --tag "$image:latest")
-          fi
-          docker buildx build "${args[@]}" .
+          echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push "$image:$VERSION"
+          docker push "$image:latest"
 
   publish:
     name: Publish the release
