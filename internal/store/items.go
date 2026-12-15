@@ -196,10 +196,16 @@ func (s *Store) ListRecentlyBought(ctx context.Context, now time.Time) ([]Item, 
 		ORDER BY status_changed_at DESC, id DESC`, now.Add(-RecentlyBought).UnixMilli())
 }
 
-// ListPurchases returns the purchase log, newest first.
+// ListPurchases returns the whole purchase log, newest first.
 func (s *Store) ListPurchases(ctx context.Context) ([]Purchase, error) {
+	return s.RecentPurchases(ctx, -1)
+}
+
+// RecentPurchases returns up to limit purchases, newest first. A negative
+// limit means all of them.
+func (s *Store) RecentPurchases(ctx context.Context, limit int) ([]Purchase, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id, item_id, item_name, bought_by_email, bought_by_name, bought_at
-		FROM purchases ORDER BY bought_at DESC, id DESC`)
+		FROM purchases ORDER BY bought_at DESC, id DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
 	}

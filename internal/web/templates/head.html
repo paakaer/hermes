@@ -6,4 +6,11 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" type="image/png" href="/static/icons/icon-192.png">
 <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
-<link rel="stylesheet" href="/static/style.css">{{end}}
+<link rel="preload" href="/static/fonts/atkinson-hyperlegible-next-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/style.css?v={{assetVersion}}">
+<noscript><style>.row-more[hidden] { display: flex !important; } .more { display: none; }</style></noscript>{{end}}
+
+{{/* The scripts: htmx makes the buttons update the page in place, app.js folds
+     the extra buttons away. Without them every button still works. */}}
+{{define "scripts"}}<script src="/static/htmx.min.js" defer></script>
+<script src="/static/app.js?v={{assetVersion}}" defer></script>{{end}}

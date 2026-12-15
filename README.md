@@ -21,10 +21,12 @@ and the screens are in Italian. About 15 MB of memory in a local test.
 - **Added by.** Every item says who added it and when. Putting a bought item back on
   the list makes whoever did it the new "added by".
 - **Purchase log.** Every time something is marked bought, Hermes records what, who and
-  when. Nothing shows this record yet; the planned run-out predictions and purchase
-  history will use it, and it is better to have it from day one.
-- **Big buttons, no fuss.** Made for reading on a phone. It also works with JavaScript
-  turned off.
+  when. The **Storico** page shows it, day by day, and the planned run-out predictions
+  will use it too.
+- **Shopping view.** **Vista spesa** shows only what has to be bought, with big rows to
+  tick off in the cart as you go. **Fine spesa** marks the ticked items as bought.
+- **Big buttons, no fuss.** Made for reading on a phone. Everything but the shopping
+  view also works with JavaScript turned off.
 
 More is planned; see [Roadmap](#roadmap).
 
@@ -261,6 +263,9 @@ at once, without waiting for their sign-in to run out.
 | Say something is out | Type its name and press **Finito**. |
 | Change running low to out, or back | Press **È finito** or **Sta finendo** on the item. |
 | Say you bought it | Press **Comprato**. It moves to *Comprati di recente*. |
+| Do the shopping | Press **Vista spesa**, tap each item as it goes in the cart, then press **Fine spesa**. The cart is kept on that phone only; what is in it is marked bought when you finish. It needs JavaScript. |
+| See who bought what | Press **Storico**. Times are Italian time. |
+| Use the other buttons of an item | Press the arrow next to **Comprato** to show **Sta finendo** or **È finito**, and **Elimina**. |
 | Put a bought item back | Press **Sta finendo** or **Finito** under *Comprati di recente*. |
 | Remove an item | Press **Elimina**. With JavaScript on, it asks first. |
 
@@ -407,11 +412,9 @@ Ideas, not promises:
   pile", and have it become clean items on the list.
 - **A message when something is low or out**, so nobody has to open the app to find
   out.
-- **A shopping view**: one screen with big buttons and only what has to be bought.
 - **Recurring items**: Hermes learns what is bought regularly and says "probably low
   on coffee" before anyone notices.
-- **"I'll get it"**, so two people do not buy the same thing, and a **purchase
-  history** built from the record Hermes already keeps.
+- **"I'll get it"**, so two people do not buy the same thing.
 - **Medicine refills**, which are recurring items that run out.
 - **Receipts**: a photo of a receipt marks items bought and records the prices.
 - **Prices and spending**: price history, monthly totals, then budgets.
