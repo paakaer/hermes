@@ -1,5 +1,6 @@
 # Builds the `hermes` program for download and publishes it as a GitHub
-# release.
+# release, together with a container image of the same version on
+# ghcr.io/<owner>/hermes (the one Coolify pulls).
 #
 # Releases make themselves, version number included. When a pull request
 # that changes the program is merged into master, this workflow raises the
@@ -16,6 +17,10 @@
 #
 # A version raised by hand in a pull request is released as it is, without
 # a further bump.
+#
+# The image is built for ARM and x86 and pushed as <version> and latest before
+# the release is created, so a release never exists without its image. If the
+# image fails, nothing is released and "Run workflow" on master tries again.
 #
 # "Run workflow" in the Actions tab makes the same check by hand. Use it on
 # master to try again after a release that failed. On any other branch it
@@ -43,6 +48,7 @@ on:
     paths:
       - .github/workflows/release.yml
       - .github/scripts/release-*.sh
+      - Dockerfile
       - go.mod
       - go.sum
 
@@ -201,10 +207,70 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+  image:
+    name: Container image
+    needs: [plan, bump, build]
+    if: >-
+      always() && needs.plan.result == 'success' && needs.build.result == 'success'
+    runs-on: ubuntu-24.04
+    # Pushes to ghcr.io with the workflow's own token.
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      PUBLISH: ${{ needs.plan.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.bump.outputs.sha || needs.plan.outputs.sha }}
+
+      # The default builder cannot make an image for two architectures at
+      # once. The Dockerfile runs nothing for the target architecture (the
+      # Go program is cross-compiled), so no emulation is needed either.
+      - name: Set up the builder
+        run: docker buildx create --name hermes --driver docker-container --use
+
+      # Same check as for the downloads: the program in the image must report
+      # the version the release is named after.
+      - name: Check the x86 image
+        run: |
+          docker buildx build --platform linux/amd64 --load --tag hermes-check .
+          reported=$(docker run --rm hermes-check --version)
+          echo "$reported"
+          if [ "$reported" != "hermes $VERSION" ]; then
+            echo "::error::Expected 'hermes $VERSION'"
+            exit 1
+          fi
+
+      # Without PUBLISH (a pull request, another branch) both architectures
+      # are only built, to find a break early.
+      - name: Log in to ghcr.io
+        if: env.PUBLISH == 'true'
+        env:
+          TOKEN: ${{ github.token }}
+        run: echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      # The source label ties the package to this repository, so it takes the
+      # repository's visibility and access rules.
+      - name: Build for ARM and x86
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          args=(--platform linux/amd64,linux/arm64
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY"
+            --label "org.opencontainers.image.version=$VERSION"
+            --label "org.opencontainers.image.revision=$(git rev-parse HEAD)")
+          if [ "$PUBLISH" = true ]; then
+            args+=(--push --tag "$image:$VERSION" --tag "$image:latest")
+          fi
+          docker buildx build "${args[@]}" .
+
   publish:
     name: Publish the release
-    needs: [plan, bump, build]
-    if: always() && needs.plan.outputs.publish == 'true' && needs.build.result == 'success'
+    needs: [plan, bump, build, image]
+    if: >-
+      always() && needs.plan.outputs.publish == 'true'
+      && needs.build.result == 'success' && needs.image.result == 'success'
     runs-on: ubuntu-24.04
     # Creates the release and its tag.
     #
