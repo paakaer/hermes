@@ -1,5 +1,6 @@
 # Builds the `hermes` program for download and publishes it as a GitHub
-# release.
+# release, together with a container image of the same version on
+# ghcr.io/<owner>/hermes (the one Coolify pulls).
 #
 # Releases make themselves, version number included. When a pull request
 # that changes the program is merged into master, this workflow raises the
@@ -16,6 +17,10 @@
 #
 # A version raised by hand in a pull request is released as it is, without
 # a further bump.
+#
+# The ARM image is built and pushed as <version> and latest before
+# the release is created, so a release never exists without its image. If the
+# image fails, nothing is released and "Run workflow" on master tries again.
 #
 # "Run workflow" in the Actions tab makes the same check by hand. Use it on
 # master to try again after a release that failed. On any other branch it
@@ -43,6 +48,7 @@ on:
     paths:
       - .github/workflows/release.yml
       - .github/scripts/release-*.sh
+      - Dockerfile
       - go.mod
       - go.sum
 
@@ -201,10 +207,66 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+  image:
+    name: Container image
+    needs: [plan, bump, build]
+    if: >-
+      always() && needs.plan.result == 'success' && needs.build.result == 'success'
+    runs-on: ubuntu-24.04
+    # Pushes to ghcr.io with the workflow's own token.
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      PUBLISH: ${{ needs.plan.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.bump.outputs.sha || needs.plan.outputs.sha }}
+
+      # Only an ARM image is made: the server runs on ARM. The Dockerfile runs
+      # nothing for the target architecture (the Go program is cross-compiled),
+      # so this x86 machine builds it without emulation. That also means the
+      # program in it cannot be started here, so, as for the ARM download, the
+      # file itself is checked: it must be a static ARM 64-bit program.
+      - name: Build the ARM image
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          docker buildx build --platform linux/arm64 --load \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
+            --tag "$image:$VERSION" --tag "$image:latest" .
+          docker inspect --format '{{.Os}}/{{.Architecture}}' "$image:$VERSION"
+          docker create --name hermes-check "$image:$VERSION"
+          docker cp hermes-check:/usr/local/bin/hermes hermes-arm64
+          kind=$(file hermes-arm64)
+          echo "$kind"
+          if ! grep -q "ARM aarch64" <<< "$kind" || ! grep -q "statically linked" <<< "$kind"; then
+            echo "::error::Expected a static ARM 64-bit program"
+            exit 1
+          fi
+
+      # Without PUBLISH (a pull request, another branch) the image is only
+      # built, to find a break early. The source label ties the package to
+      # this repository, so it follows the repository's visibility.
+      - name: Push to ghcr.io
+        if: env.PUBLISH == 'true'
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push "$image:$VERSION"
+          docker push "$image:latest"
+
   publish:
     name: Publish the release
-    needs: [plan, bump, build]
-    if: always() && needs.plan.outputs.publish == 'true' && needs.build.result == 'success'
+    needs: [plan, bump, build, image]
+    if: >-
+      always() && needs.plan.outputs.publish == 'true'
+      && needs.build.result == 'success' && needs.image.result == 'success'
     runs-on: ubuntu-24.04
     # Creates the release and its tag.
     #
