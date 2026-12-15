@@ -4,19 +4,30 @@
 {{template "head"}}
 <title>Accedi · Hermes</title>
 </head>
-<body>
-<main class="page login">
-  <h1>Hermes</h1>
-  <p class="muted">La lista di casa.</p>
-  {{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
-  {{if .GoogleEnabled}}<a class="btn google" href="/auth/google">Accedi con Google</a>{{end}}
-  {{if .DevLogin}}
-  <form class="dev-login" method="post" action="/auth/dev">
-    <p class="muted">Accesso di prova (solo sviluppo)</p>
-    <input name="email" type="email" placeholder="email della lista" aria-label="Email" required>
-    <button type="submit" class="btn small">Entra</button>
-  </form>
-  {{end}}
+<body class="dark">
+<main class="login">
+  <div class="login-mark" aria-hidden="true"><i></i><i></i><i></i></div>
+  <div class="col login-col">
+    <div class="login-top">
+      <div class="login-logo" aria-hidden="true">H</div>
+      <div>
+        <h1>Hermes</h1>
+        <p>La lista di casa.</p>
+      </div>
+    </div>
+    <div class="login-actions">
+      {{with .Error}}<p class="error" role="alert">{{template "icon-alert"}}<span>{{.}}</span></p>{{end}}
+      {{if .GoogleEnabled}}<a class="btn google" href="/auth/google">Accedi con Google</a>{{end}}
+      {{if .DevLogin}}
+      <form class="dev-login" method="post" action="/auth/dev">
+        <label for="dev-email">Accesso di prova (solo sviluppo)</label>
+        <input id="dev-email" name="email" type="email" placeholder="email della lista" required>
+        <button type="submit" class="btn">Entra</button>
+      </form>
+      {{end}}
+      {{if not .Error}}<p class="login-note">Entra solo chi è nella lista della famiglia.</p>{{end}}
+    </div>
+  </div>
 </main>
 </body>
 </html>

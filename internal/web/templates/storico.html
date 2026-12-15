@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="it">
+<head>
+{{template "head"}}
+<title>Storico · Hermes</title>
+</head>
+<body>
+<main class="col content">
+  <div>
+    <a class="link back" href="/">{{template "icon-back"}}Lista</a>
+    <div class="intro">
+      <h1 class="headline">Storico</h1>
+      <p>Chi ha comprato cosa, e quando.</p>
+    </div>
+  </div>
+
+  {{if .Days}}
+  <div class="history">
+    {{range .Days}}
+    <section class="history-day">
+      <h2 class="kicker">{{.Label}}</h2>
+      <ul class="items">
+        {{range .Purchases}}
+        <li class="history-row">
+          <span class="name">{{.Name}}</span>
+          <span class="by"><span>{{.By}}</span><time datetime="{{.ISO}}">{{.Clock}}</time></span>
+        </li>
+        {{end}}
+      </ul>
+    </section>
+    {{end}}
+  </div>
+  {{else}}
+  <p class="muted">Ancora niente: quando qualcuno segna un prodotto come comprato, lo trovi qui.</p>
+  {{end}}
+</main>
+</body>
+</html>

@@ -112,8 +112,8 @@ func TestFamilyFlow(t *testing.T) {
 	if res.StatusCode != 200 || !strings.HasPrefix(strings.TrimSpace(body), `<div id="lists"`) || !strings.Contains(body, "Latte") {
 		t.Fatalf("htmx add: %d %s", res.StatusCode, body)
 	}
-	if !strings.Contains(body, "Aggiunto da dad") {
-		t.Fatalf("missing added-by: %s", body)
+	if !strings.Contains(body, "dad · adesso") || !strings.Contains(body, "Manca 1 cosa.") {
+		t.Fatalf("missing added-by or headline: %s", body)
 	}
 
 	// Plain form post (no JavaScript) redirects back to the page.
@@ -131,7 +131,7 @@ func TestFamilyFlow(t *testing.T) {
 	needed, _ := h.app.Store.ListNeeded(context.Background())
 	latte := needed[0]
 	res, body = h.do("POST", "/items/"+strconv.FormatInt(latte.ID, 10)+"/status", url.Values{"status": {"bought"}}, true)
-	if res.StatusCode != 200 || !strings.Contains(body, "Comprati di recente") || !strings.Contains(body, "Comprato da dad") {
+	if res.StatusCode != 200 || !strings.Contains(body, "Comprati di recente") || !strings.Contains(body, "dad · adesso") {
 		t.Fatalf("buy: %d %s", res.StatusCode, body)
 	}
 	if p, _ := h.app.Store.ListPurchases(context.Background()); len(p) != 1 || p[0].BoughtByEmail != "dad@example.com" {
@@ -236,6 +236,143 @@ func TestTimeAgo(t *testing.T) {
 	} {
 		if got := timeAgo(now.Add(-d), now); got != want {
 			t.Errorf("%v: got %q want %q", d, got, want)
+		}
+	}
+}
+
+func TestHeadlineAndSummary(t *testing.T) {
+	for _, c := range []struct {
+		out, low         int
+		headline, detail string
+	}{
+		{0, 0, "Non manca niente.", "Quando qualcosa sta finendo, scrivilo qui sotto."},
+		{1, 0, "Manca 1 cosa.", "1 finita"},
+		{0, 1, "Manca 1 cosa.", "1 sta finendo"},
+		{2, 2, "Mancano 4 cose.", "2 finite · 2 stanno finendo"},
+		{1, 3, "Mancano 4 cose.", "1 finita · 3 stanno finendo"},
+	} {
+		if h, d := summary(c.out, c.low); h != c.headline || d != c.detail {
+			t.Errorf("summary(%d, %d) = %q, %q", c.out, c.low, h, d)
+		}
+	}
+}
+
+func TestDayLabel(t *testing.T) {
+	rome, err := time.LoadLocation("Europe/Rome")
+	if err != nil {
+		t.Skip("no timezone data")
+	}
+	now := time.Date(2026, 12, 15, 9, 0, 0, 0, rome)
+	for _, c := range []struct {
+		at   time.Time
+		want string
+	}{
+		{time.Date(2026, 12, 15, 0, 5, 0, 0, rome), "Oggi, martedì 15 dicembre"},
+		{time.Date(2026, 12, 14, 23, 59, 0, 0, rome), "Ieri, lunedì 14 dicembre"},
+		{time.Date(2026, 12, 12, 10, 12, 0, 0, rome), "Sabato 12 dicembre"},
+		{time.Date(2025, 12, 31, 8, 0, 0, 0, rome), "Mercoledì 31 dicembre 2025"},
+	} {
+		if got := dayLabel(c.at, now); got != c.want {
+			t.Errorf("dayLabel(%v) = %q, want %q", c.at, got, c.want)
+		}
+	}
+}
+
+func TestShoppingViewAndFinish(t *testing.T) {
+	h := newHarness(t)
+	if res, _ := h.do("GET", "/spesa", nil, false); res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("signed-out visitor saw the shopping view: %d", res.StatusCode)
+	}
+	h.signIn("dad@example.com")
+
+	_, page := h.do("GET", "/spesa", nil, false)
+	if !strings.Contains(page, "Non manca niente.") {
+		t.Fatalf("empty shopping view: %s", page)
+	}
+
+	h.do("POST", "/items", url.Values{"name": {"Latte"}, "status": {"out"}}, false)
+	h.do("POST", "/items", url.Values{"name": {"Uova"}, "status": {"low"}}, false)
+	_, page = h.do("GET", "/spesa", nil, false)
+	for _, want := range []string{"Latte", "Uova", "0 di 2", `href="/"`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("shopping view missing %q", want)
+		}
+	}
+	_, home := h.do("GET", "/", nil, false)
+	if !strings.Contains(home, `href="/spesa"`) {
+		t.Error("list has no link to the shopping view")
+	}
+
+	needed, _ := h.app.Store.ListNeeded(context.Background())
+	latte, uova := needed[0], needed[1]
+	// "Fine spesa" buys what is in the cart and ignores junk and unknown ids.
+	res, _ := h.do("POST", "/spesa/fine", url.Values{"id": {strconv.FormatInt(latte.ID, 10), "abc", "-4", "999999"}}, false)
+	if res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/" {
+		t.Fatalf("finish: %d %q", res.StatusCode, res.Header.Get("Location"))
+	}
+	left, _ := h.app.Store.ListNeeded(context.Background())
+	if len(left) != 1 || left[0].ID != uova.ID {
+		t.Fatalf("still needed: %+v", left)
+	}
+	if p, _ := h.app.Store.ListPurchases(context.Background()); len(p) != 1 || p[0].ItemName != "Latte" {
+		t.Fatalf("purchases: %+v", p)
+	}
+}
+
+func TestHistoryGroupsByDay(t *testing.T) {
+	h := newHarness(t)
+	rome, err := time.LoadLocation("Europe/Rome")
+	if err != nil {
+		t.Skip("no timezone data")
+	}
+	h.app.Location = rome
+	now := time.Date(2026, 12, 15, 9, 0, 0, 0, rome)
+	h.app.Now = func() time.Time { return now }
+	h.signIn("dad@example.com")
+
+	_, page := h.do("GET", "/storico", nil, false)
+	if !strings.Contains(page, "Ancora niente") {
+		t.Fatalf("empty history: %s", page)
+	}
+
+	ctx := context.Background()
+	buy := func(name string, at time.Time) {
+		it, err := h.app.Store.AddItem(ctx, name, store.StatusOut, store.Actor{Email: "me@example.com", Name: "Marco Rossi"}, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.app.Store.SetStatus(ctx, it.ID, store.StatusBought, store.Actor{Email: "me@example.com", Name: "Marco Rossi"}, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	buy("Pane", time.Date(2026, 12, 14, 18, 42, 0, 0, rome))
+	buy("Pasta", time.Date(2026, 12, 14, 18, 43, 0, 0, rome))
+	buy("Latte", time.Date(2026, 12, 12, 10, 12, 0, 0, rome))
+
+	_, page = h.do("GET", "/storico", nil, false)
+	order := []string{"Ieri, lunedì 14 dicembre", "Pasta", "18:43", "Pane", "18:42", "Sabato 12 dicembre", "Latte", "10:12"}
+	at := 0
+	for _, want := range order {
+		i := strings.Index(page[at:], want)
+		if i < 0 {
+			t.Fatalf("history missing %q after offset %d:\n%s", want, at, page)
+		}
+		at += i
+	}
+	if strings.Contains(page, "Rossi") {
+		t.Error("history shows a surname")
+	}
+}
+
+func TestAssetsAreVersioned(t *testing.T) {
+	h := newHarness(t)
+	_, page := h.do("GET", "/login", nil, false)
+	if !strings.Contains(page, "/static/style.css?v=") {
+		t.Fatalf("style sheet is not versioned: %s", page)
+	}
+	for _, p := range []string{"/static/app.js", "/static/fonts/atkinson-hyperlegible-next-latin.woff2"} {
+		if res, _ := h.do("GET", p, nil, false); res.StatusCode != 200 {
+			t.Errorf("%s: %d", p, res.StatusCode)
 		}
 	}
 }

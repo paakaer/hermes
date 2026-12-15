@@ -3,89 +3,121 @@
 <head>
 {{template "head"}}
 <title>Hermes</title>
-<script src="/static/htmx.min.js" defer></script>
+{{template "scripts"}}
 </head>
 <body>
-<main class="page">
+<div class="app">
+<main class="col content">
   <header class="topbar">
-    <h1>Hermes</h1>
-    <form method="post" action="/logout">
-      <span class="muted">{{firstName .User.Name}}</span>
+    <div class="brand"><span class="logo" aria-hidden="true">H</span>Hermes</div>
+    <form class="who" method="post" action="/logout">
+      <span>{{firstName .User.Name}}</span>
       <button class="link" type="submit">Esci</button>
     </form>
   </header>
 
-  <form class="add" method="post" action="/items"
+  {{template "lists" .}}
+</main>
+
+<div class="bar">
+  <form class="col add" method="post" action="/items"
         hx-post="/items" hx-target="#lists" hx-swap="outerHTML"
         hx-on::after-request="if (event.detail.successful) this.reset()">
     <input name="name" placeholder="Cosa manca? (es. latte)" aria-label="Nome del prodotto"
            maxlength="{{maxName}}" autocomplete="off" required>
     <div class="add-buttons">
-      <button type="submit" name="status" value="low" class="btn low">Sta finendo</button>
-      <button type="submit" name="status" value="out" class="btn out">Finito</button>
+      {{/* The first submit button is the one Enter presses. */}}
+      <button type="submit" name="status" value="low" class="btn low">{{template "icon-low" 20}}Sta finendo</button>
+      <button type="submit" name="status" value="out" class="btn out">{{template "icon-out" 20}}Finito</button>
     </div>
   </form>
-
-  {{template "lists" .}}
-</main>
+</div>
+</div>
 </body>
 </html>
 
 {{define "lists"}}
 <div id="lists" class="lists">
-  <section>
-    <h2>Da comprare {{with len .Needed}}<span class="count">{{.}}</span>{{end}}</h2>
-    {{if .Needed}}
-    <ul class="items">
-      {{range .Needed}}
-      <li class="item {{.Status}}">
-        <div class="item-main">
-          <span class="item-name">{{.Name}}</span>
-          {{if eq .Status "out"}}<span class="badge out">Finito</span>{{else}}<span class="badge low">Sta finendo</span>{{end}}
-          <span class="meta">Aggiunto da {{firstName .AddedByName}} · {{ago .CreatedAt}}</span>
-        </div>
-        <div class="item-actions">
-          <form method="post" action="/items/{{.ID}}/status" hx-post="/items/{{.ID}}/status" hx-target="#lists" hx-swap="outerHTML">
-            <button type="submit" name="status" value="bought" class="btn bought">Comprato</button>
-            {{if eq .Status "out"}}
-            <button type="submit" name="status" value="low" class="btn small">Sta finendo</button>
-            {{else}}
-            <button type="submit" name="status" value="out" class="btn small">È finito</button>
-            {{end}}
-          </form>
-          <form method="post" action="/items/{{.ID}}/delete" hx-post="/items/{{.ID}}/delete" hx-target="#lists" hx-swap="outerHTML"
-                hx-confirm="Eliminare {{.Name}}?">
-            <button type="submit" class="link danger">Elimina</button>
-          </form>
-        </div>
-      </li>
-      {{end}}
-    </ul>
-    {{else}}
-    <p class="muted">Non manca niente.</p>
-    {{end}}
-  </section>
+  <div class="intro{{if not .Needed}} is-empty{{end}}">
+    {{if not .Needed}}<div class="empty-mark" aria-hidden="true">{{template "icon-check" (check 30 3)}}</div>{{end}}
+    <h1 class="headline">{{.Headline}}</h1>
+    <p>{{.Summary}}</p>
+    {{if .Needed}}<a class="pill" href="/spesa">{{template "icon-bag"}}Vista spesa</a>{{end}}
+  </div>
 
-  {{if .Bought}}
+  {{with .Out}}
   <section>
-    <h2>Comprati di recente</h2>
+    <div class="group-head out">{{template "icon-out" 18}}<h2>Finito</h2><span class="count">{{len .}}</span></div>
     <ul class="items">
-      {{range .Bought}}
-      <li class="item bought">
-        <div class="item-main">
-          <span class="item-name">{{.Name}}</span>
-          <span class="meta">Comprato da {{firstName .StatusChangedByName}} · {{ago .StatusChangedAt}}</span>
-        </div>
-        <div class="item-actions">
-          <form method="post" action="/items/{{.ID}}/status" hx-post="/items/{{.ID}}/status" hx-target="#lists" hx-swap="outerHTML">
-            <button type="submit" name="status" value="low" class="btn small">Sta finendo</button>
-            <button type="submit" name="status" value="out" class="btn small">Finito</button>
-          </form>
-        </div>
-      </li>
-      {{end}}
+      {{range .}}{{template "needed-row" .}}{{end}}
     </ul>
   </section>
   {{end}}
+
+  {{with .Low}}
+  <section>
+    <div class="group-head low">{{template "icon-low" 18}}<h2>Sta finendo</h2><span class="count">{{len .}}</span></div>
+    <ul class="items">
+      {{range .}}{{template "needed-row" .}}{{end}}
+    </ul>
+  </section>
+  {{end}}
+
+  {{if .Bought}}
+  <section>
+    <div class="group-head recent">
+      <h2>Comprati di recente</h2>
+      <a class="link" href="/storico">Storico</a>
+    </div>
+    <ul class="items">
+      {{range .Bought}}
+      <li class="row bought">
+        <div class="row-text">
+          <span class="row-name">{{.Name}}</span>
+          <span class="row-meta">{{firstName .StatusChangedByName}} · {{ago .StatusChangedAt}}</span>
+        </div>
+        <form method="post" action="/items/{{.ID}}/status" hx-post="/items/{{.ID}}/status" hx-target="#lists" hx-swap="outerHTML">
+          <button type="submit" name="status" value="low" class="btn low">Sta finendo</button>
+          <button type="submit" name="status" value="out" class="btn out-line">Finito</button>
+        </form>
+      </li>
+      {{end}}
+    </ul>
+  </section>
+  {{else}}
+  <p><a class="link flat" href="/storico">Storico</a></p>
+  {{end}}
 </div>
+{{end}}
+
+{{define "needed-row"}}
+<li class="row {{.Status}}">
+  <div class="row-top">
+    <div class="row-text">
+      <span class="row-name">{{.Name}}</span>
+      <span class="row-meta">{{firstName .AddedByName}} · {{ago .CreatedAt}}</span>
+    </div>
+    <button type="button" class="more" data-more data-name="{{.Name}}" aria-label="Altre azioni per {{.Name}}"
+            aria-expanded="false" aria-controls="more-{{.ID}}">
+      <svg class="down" aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+      <svg class="up" aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>
+    </button>
+    <form method="post" action="/items/{{.ID}}/status" hx-post="/items/{{.ID}}/status" hx-target="#lists" hx-swap="outerHTML">
+      <button type="submit" name="status" value="bought" class="btn buy">{{template "icon-check" (check 18 3)}}Comprato</button>
+    </form>
+  </div>
+  <div class="row-more" id="more-{{.ID}}" hidden>
+    <form method="post" action="/items/{{.ID}}/status" hx-post="/items/{{.ID}}/status" hx-target="#lists" hx-swap="outerHTML">
+      {{if eq .Status "out"}}
+      <button type="submit" name="status" value="low" class="btn low">{{template "icon-low" 18}}Sta finendo</button>
+      {{else}}
+      <button type="submit" name="status" value="out" class="btn out">{{template "icon-out" 18}}È finito</button>
+      {{end}}
+    </form>
+    <form method="post" action="/items/{{.ID}}/delete" hx-post="/items/{{.ID}}/delete" hx-target="#lists" hx-swap="outerHTML"
+          hx-confirm="Eliminare {{.Name}}?">
+      <button type="submit" class="btn del">{{template "icon-trash"}}Elimina</button>
+    </form>
+  </div>
+</li>
 {{end}}

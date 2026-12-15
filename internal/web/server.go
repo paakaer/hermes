@@ -3,7 +3,9 @@ package web
 
 import (
 	"context"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"errors"
 	"html/template"
 	"io/fs"
@@ -12,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	_ "time/tzdata" // so Europe/Rome exists on a server without timezone files
 
 	"github.com/paakaer/hermes/internal/auth"
 	"github.com/paakaer/hermes/internal/store"
@@ -33,6 +36,9 @@ type Server struct {
 	// main refuses to turn it on when the app is served over https.
 	DevLogin bool
 	Now      func() time.Time
+	// Location is the timezone for the dates and times shown (the history).
+	// The default is Italy.
+	Location *time.Location
 	Log      *slog.Logger
 
 	tmpl *template.Template
@@ -45,6 +51,33 @@ func (s *Server) now() time.Time {
 	return time.Now()
 }
 
+func (s *Server) location() *time.Location {
+	if s.Location != nil {
+		return s.Location
+	}
+	if loc, err := time.LoadLocation("Europe/Rome"); err == nil {
+		return loc
+	}
+	return time.UTC
+}
+
+// assetVersion changes whenever a file in static/ does, so a phone that cached
+// the old style sheet or script (the static folder is cached for a day) fetches
+// the new one together with the new pages.
+func assetVersion() string {
+	h := sha256.New()
+	fs.WalkDir(staticFS, "static", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, _ := staticFS.ReadFile(path)
+		h.Write([]byte(path))
+		h.Write(b)
+		return nil
+	})
+	return hex.EncodeToString(h.Sum(nil))[:8]
+}
+
 func (s *Server) log() *slog.Logger {
 	if s.Log != nil {
 		return s.Log
@@ -54,10 +87,13 @@ func (s *Server) log() *slog.Logger {
 
 // Handler returns the app's HTTP handler.
 func (s *Server) Handler() http.Handler {
+	version := assetVersion()
 	s.tmpl = template.Must(template.New("").Funcs(template.FuncMap{
-		"firstName": firstName,
-		"ago":       func(t time.Time) string { return timeAgo(t, s.now()) },
-		"maxName":   func() int { return store.MaxNameLength },
+		"firstName":    firstName,
+		"ago":          func(t time.Time) string { return timeAgo(t, s.now()) },
+		"maxName":      func() int { return store.MaxNameLength },
+		"assetVersion": func() string { return version },
+		"check":        func(size int, stroke float64) icon { return icon{Size: size, Stroke: stroke} },
 	}).ParseFS(templateFS, "templates/*.html"))
 
 	static, _ := fs.Sub(staticFS, "static")
@@ -76,6 +112,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /items", s.requireUser(s.addItem))
 	mux.HandleFunc("POST /items/{id}/status", s.requireUser(s.setStatus))
 	mux.HandleFunc("POST /items/{id}/delete", s.requireUser(s.deleteItem))
+
+	mux.HandleFunc("GET /spesa", s.requireUser(s.shopping))
+	mux.HandleFunc("POST /spesa/fine", s.requireUser(s.finishShopping))
+	mux.HandleFunc("GET /storico", s.requireUser(s.history))
 
 	// Rejects cross-site POSTs (CSRF) using Sec-Fetch-Site / Origin.
 	return http.NewCrossOriginProtection().Handler(mux)
@@ -219,10 +259,20 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 
 // ---- the list ----
 
+// icon is what the check-mark template needs to draw itself at some size.
+type icon struct {
+	Size   int
+	Stroke float64
+}
+
 type homeData struct {
-	User   auth.User
-	Needed []store.Item
-	Bought []store.Item
+	User     auth.User
+	Needed   []store.Item // out first, then running low
+	Out      []store.Item
+	Low      []store.Item
+	Bought   []store.Item
+	Headline string
+	Summary  string
 }
 
 func (s *Server) homeData(r *http.Request, u auth.User) (homeData, error) {
@@ -231,7 +281,16 @@ func (s *Server) homeData(r *http.Request, u auth.User) (homeData, error) {
 		return homeData{}, err
 	}
 	bought, err := s.Store.ListRecentlyBought(r.Context(), s.now())
-	return homeData{User: u, Needed: needed, Bought: bought}, err
+	d := homeData{User: u, Needed: needed, Bought: bought}
+	for _, it := range needed {
+		if it.Status == store.StatusOut {
+			d.Out = append(d.Out, it)
+		} else {
+			d.Low = append(d.Low, it)
+		}
+	}
+	d.Headline, d.Summary = summary(len(d.Out), len(d.Low))
+	return d, err
 }
 
 func (s *Server) home(w http.ResponseWriter, r *http.Request, u auth.User) {
@@ -310,4 +369,91 @@ func (s *Server) deleteItem(w http.ResponseWriter, r *http.Request, u auth.User)
 		return
 	}
 	s.afterChange(w, r, u)
+}
+
+// ---- shopping view ----
+
+type shoppingData struct {
+	Items []store.Item
+}
+
+func (s *Server) shopping(w http.ResponseWriter, r *http.Request, u auth.User) {
+	needed, err := s.Store.ListNeeded(r.Context())
+	if err != nil {
+		s.serverError(w, err)
+		return
+	}
+	s.render(w, "spesa.html", shoppingData{Items: needed})
+}
+
+// maxShoppingIDs bounds one "Fine spesa" so a bad request cannot loop forever.
+const maxShoppingIDs = 500
+
+// finishShopping marks what was put in the cart as bought. The cart lives on
+// the phone, so the page sends the ids when "Fine spesa" is pressed.
+func (s *Server) finishShopping(w http.ResponseWriter, r *http.Request, u auth.User) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Richiesta non valida", http.StatusBadRequest)
+		return
+	}
+	ids := r.PostForm["id"]
+	if len(ids) > maxShoppingIDs {
+		ids = ids[:maxShoppingIDs]
+	}
+	for _, raw := range ids {
+		id, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || id <= 0 {
+			continue
+		}
+		_, err = s.Store.SetStatus(r.Context(), id, store.StatusBought, actor(u), s.now())
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			s.serverError(w, err)
+			return
+		}
+	}
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+// ---- history ----
+
+type historyEntry struct {
+	Name, By, Clock, ISO string
+}
+
+type historyDay struct {
+	Label     string
+	Purchases []historyEntry
+}
+
+type historyData struct {
+	Days []historyDay
+}
+
+// maxHistory is how many purchases the history page shows.
+const maxHistory = 500
+
+func (s *Server) history(w http.ResponseWriter, r *http.Request, u auth.User) {
+	purchases, err := s.Store.RecentPurchases(r.Context(), maxHistory)
+	if err != nil {
+		s.serverError(w, err)
+		return
+	}
+	loc := s.location()
+	now := s.now().In(loc)
+	var data historyData
+	for _, p := range purchases {
+		at := p.BoughtAt.In(loc)
+		label := dayLabel(at, now)
+		if n := len(data.Days); n == 0 || data.Days[n-1].Label != label {
+			data.Days = append(data.Days, historyDay{Label: label})
+		}
+		day := &data.Days[len(data.Days)-1]
+		day.Purchases = append(day.Purchases, historyEntry{
+			Name:  p.ItemName,
+			By:    firstName(p.BoughtByName),
+			Clock: at.Format("15:04"),
+			ISO:   at.Format(time.RFC3339),
+		})
+	}
+	s.render(w, "storico.html", data)
 }

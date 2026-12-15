@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="it">
+<head>
+{{template "head"}}
+<title>Spesa · Hermes</title>
+{{template "scripts"}}
+</head>
+<body>
+<div class="app" data-shop>
+<header class="shop-head">
+  <div class="col">
+    <a class="link back" href="/">{{template "icon-back"}}Lista</a>
+    <div class="shop-title">
+      <h1>Spesa</h1>
+      <span data-progress aria-live="polite">0 di {{len .Items}}</span>
+    </div>
+    <div class="segs" aria-hidden="true">{{range .Items}}<i></i>{{end}}</div>
+  </div>
+</header>
+
+<main class="col content">
+  {{if not .Items}}
+  <div class="all-done">
+    <p class="headline big">Non manca niente.</p>
+    <p class="muted">Non c'è niente da comprare.</p>
+  </div>
+  {{end}}
+
+  <section class="shop-section" data-todo-section>
+    <h2 class="kicker">Da prendere</h2>
+    <ul class="shop-list" data-todo>
+      {{range .Items}}
+      <li data-item="{{.ID}}">
+        <button type="button" class="take" aria-pressed="false">
+          <span class="ring" aria-hidden="true">{{template "icon-check" (check 18 3.2)}}</span>
+          <span class="name">{{.Name}}</span>
+          {{if eq .Status "out"}}<span class="badge out">Finito</span>{{else}}<span class="badge low">Sta finendo</span>{{end}}
+          <span class="undo">Annulla</span>
+        </button>
+      </li>
+      {{end}}
+    </ul>
+  </section>
+
+  <div class="all-done" data-all-done hidden>
+    <p class="headline big">Tutto preso.</p>
+    <p class="muted">Non manca più niente dalla lista.</p>
+  </div>
+
+  <section class="shop-section" data-cart-section hidden>
+    <h2 class="kicker cart">Nel carrello</h2>
+    <ul class="shop-list" data-cart></ul>
+  </section>
+
+  {{if .Items}}<noscript><p class="muted">Per spuntare i prodotti serve JavaScript.</p></noscript>{{end}}
+</main>
+
+<div class="bar">
+  <form class="col" method="post" action="/spesa/fine" data-finish>
+    <button type="submit" class="btn finish">Fine spesa</button>
+  </form>
+</div>
+</div>
+</body>
+</html>
