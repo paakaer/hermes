@@ -198,6 +198,20 @@ func TestDevLoginOffByDefault(t *testing.T) {
 	}
 }
 
+func TestHealthz(t *testing.T) {
+	h := newHarness(t)
+	resp, body := h.do("GET", "/healthz", nil, false)
+	if resp.StatusCode != http.StatusOK || body != "ok" {
+		t.Fatalf("healthy: got %d %q, want 200 ok", resp.StatusCode, body)
+	}
+	// Needs no sign-in: the client above has none.
+	h.app.Store.Close()
+	resp, _ = h.do("GET", "/healthz", nil, false)
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("database closed: got %d, want 503", resp.StatusCode)
+	}
+}
+
 func TestPublicAssets(t *testing.T) {
 	h := newHarness(t)
 	for path, ctype := range map[string]string{
