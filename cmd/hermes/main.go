@@ -61,6 +61,9 @@ func run(log *slog.Logger) error {
 	var google *auth.Google
 	if id, sec := os.Getenv("GOOGLE_CLIENT_ID"), os.Getenv("GOOGLE_CLIENT_SECRET"); id != "" && sec != "" {
 		google = auth.NewGoogle(id, sec, baseURL+"/auth/google/callback", secure)
+		if !secure {
+			log.Warn("HERMES_BASE_URL is not https: set it to the public address, or Google sign-in fails for everyone but a browser on this machine", "base_url", baseURL)
+		}
 	} else {
 		log.Warn("GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET not set: Google sign-in is off")
 	}

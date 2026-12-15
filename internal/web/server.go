@@ -2,6 +2,7 @@
 package web
 
 import (
+	"context"
 	"embed"
 	"errors"
 	"html/template"
@@ -63,7 +64,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /static/", http.StripPrefix("/static/", cacheFor(24*time.Hour, http.FileServerFS(static))))
 	mux.HandleFunc("GET /manifest.webmanifest", serveManifest)
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
+	mux.HandleFunc("GET /healthz", s.healthz)
 
 	mux.HandleFunc("GET /login", s.loginPage)
 	mux.HandleFunc("GET /auth/google", s.googleStart)
@@ -88,6 +89,21 @@ func cacheFor(d time.Duration, h http.Handler) http.Handler {
 }
 
 type userHandler func(http.ResponseWriter, *http.Request, auth.User)
+
+// healthz is the health check for the server (Coolify, Docker, an uptime
+// monitor). It needs no sign-in and shows nothing but the answer: 200 when the
+// database answers, 503 when it does not.
+func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	if err := s.Store.Ping(ctx); err != nil {
+		s.log().Error("health check failed", "err", err)
+		http.Error(w, "database unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	w.Write([]byte("ok"))
+}
 
 // requireUser lets through only signed-in family members. The allowlist is
 // checked on every request, so removing an email locks that person out
